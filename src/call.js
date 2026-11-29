@@ -1,3 +1,4 @@
+let installationEnabled=async()=>true;
 /** Frio Tickets — /call: mantém o bot em uma call de voz e volta sozinho depois de quedas. */
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelSelectMenuBuilder, ChannelType,
@@ -56,6 +57,7 @@ async function connect(guild, channelId) {
 
 /** Garante que o bot esteja na call desejada (usado na volta do sistema, pelo vigia e ao ser desconectado). */
 async function ensure(guild, why) {
+  if(!await installationEnabled(guild.id)){try{const V=await lib();V.getVoiceConnection(guild.id)?.destroy();}catch{}return;}
   const channelId = desired.get(guild.id);
   if (!channelId || busy.has(guild.id)) return;
   try {
@@ -77,7 +79,8 @@ async function ensure(guild, why) {
 }
 
 /* ---------- API ---------- */
-export function registerCall(client, { query: q }) {
+export function registerCall(client, { query: q, enabled }) {
+  if(enabled)installationEnabled=enabled;
   bot = client; query = q;
   // Saiu/foi tirado da call (queda, kick, mudança de canal): volta em 3 s.
   bot.on('voiceStateUpdate', (_old, now) => {

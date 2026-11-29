@@ -1,5 +1,6 @@
 /** Frio Tickets v4.3.1 — Desenvolvido por FrioBots • FrioStore */
 import 'dotenv/config';
+import ecosystem from './ecosystem.cjs';
 import dns from 'node:dns';
 dns.setDefaultResultOrder('ipv4first');
 import { Client, GatewayIntentBits, REST, Routes, SlashCommandBuilder, PermissionFlagsBits, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, EmbedBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle, ChannelSelectMenuBuilder, RoleSelectMenuBuilder, AttachmentBuilder, Options } from 'discord.js';
@@ -42,6 +43,7 @@ const bot=new Client({
  },
 });
 bindEmojiClient(bot);
+const licenseGate=ecosystem.productGate(bot,'tickets');
 const devs=new Set((process.env.DEV_IDS||'').split(',').map(x=>x.trim()).filter(Boolean));
 const brand=process.env.BRAND_NAME||'Frio Tickets',fallbackSignature=process.env.BRAND_SIGNATURE||'Desenvolvido por FrioBots • FrioStore';
 let globalBrand={signature:fallbackSignature,banner_url:process.env.BRAND_IMAGE_URL||null,banner_visible:false,activity_text:`${brand} • /ticket config`};
@@ -293,10 +295,10 @@ async function departmentsView(g){
 const ctx={bot,db,query,settings,departments,departmentCache,event,admin,embed,safe,brand,signature,openTicket,panelRows,departmentsView};
 
 
-registerCall(bot,{query});
+registerCall(bot,{query,enabled:licenseGate.enabled});
 
-bot.once('clientReady',async()=>{console.log(`${brand} ${VERSION_LABEL} online: ${bot.user.tag}`);restoreCalls().catch(e=>console.warn('[Call] restauração:',e.message));await loadGlobalBrand().catch(e=>console.error('Marca global:',e.message));try{bot.user.setActivity(globalBrand.activity_text);}catch(e){console.error("Atividade inicial:",e.message);}if(process.env.REGISTER_COMMANDS!=='false')try{await new REST({version:'10'}).setToken(process.env.DISCORD_TOKEN).put(Routes.applicationCommands(process.env.DISCORD_CLIENT_ID),{body:cmds});console.log('Comandos registrados.');}catch(e){console.error('Falha no registro de comandos:',e);}if(process.env.AUTO_SYNC_EMOJIS==='true'){for(const guild of bot.guilds.cache.values()){try{const r=await syncGuildEmojis(guild);console.log(`[Emojis] ${guild.id}: +${r.created}, existentes ${r.skipped}, falhas ${r.failed.length}`);}catch(e){console.warn(`[Emojis] ${guild.id}: ${e.message}`);}await new Promise(resolve=>setTimeout(resolve,1500));}}});
-bot.on('guildCreate',async guild=>{if(process.env.AUTO_SYNC_EMOJIS!=='true')return;try{await syncGuildEmojis(guild);}catch(e){console.warn(`[Emojis] ${guild.id}: ${e.message}`);}});
+bot.once('clientReady',async()=>{console.log(`${brand} ${VERSION_LABEL} online: ${bot.user.tag}`);restoreCalls().catch(e=>console.warn('[Call] restauração:',e.message));await loadGlobalBrand().catch(e=>console.error('Marca global:',e.message));try{bot.user.setActivity(globalBrand.activity_text);}catch(e){console.error("Atividade inicial:",e.message);}if(process.env.REGISTER_COMMANDS!=='false')try{await new REST({version:'10'}).setToken(process.env.DISCORD_TOKEN).put(Routes.applicationCommands(process.env.DISCORD_CLIENT_ID),{body:cmds});console.log('Comandos registrados.');}catch(e){console.error('Falha no registro de comandos:',e);}if(process.env.AUTO_SYNC_EMOJIS==='true'){for(const guild of bot.guilds.cache.values()){if(!await licenseGate.enabled(guild.id))continue;try{const r=await syncGuildEmojis(guild);console.log(`[Emojis] ${guild.id}: +${r.created}, existentes ${r.skipped}, falhas ${r.failed.length}`);}catch(e){console.warn(`[Emojis] ${guild.id}: ${e.message}`);}await new Promise(resolve=>setTimeout(resolve,1500));}}});
+bot.on('guildCreate',async guild=>{if(!await licenseGate.enabled(guild.id))return;if(process.env.AUTO_SYNC_EMOJIS!=='true')return;try{await syncGuildEmojis(guild);}catch(e){console.warn(`[Emojis] ${guild.id}: ${e.message}`);}});
 bot.on('interactionCreate',async i=>{
  const started=performance.now();
  if(PERF_LOG){
@@ -311,6 +313,7 @@ bot.on('interactionCreate',async i=>{
   if(originalShowModal)i.showModal=(...args)=>{mark();return originalShowModal(...args);};
  }
  try{
+if(i.guildId&&!await licenseGate.enabled(i.guildId)&&!(i.isChatInputCommand()&&i.commandName==='convidar'))return send(i,'Licença indisponível neste servidor. Use o Frio Manager para consultar a instalação.');
 if(await handleTicketUI(i,ctx))return;
 if(await handleCall(i,ctx))return;
 if(i.isChatInputCommand()){
@@ -471,6 +474,7 @@ async function handlePrefix(m){
 
 // O bot não se apresenta como funcionário humano: identifica-se como assistente automático.
 async function answerPendingTicket(m,t){
+ if(!await licenseGate.enabled(m.guild?.id))return;
  const key=m.channel.id;
  try{
   // Consulta o banco novamente antes de responder: o ticket pode ter sido assumido ou encerrado.
@@ -525,6 +529,7 @@ const aiWarned=new Set();
 const mentionCooldown=new Map();
 bot.on('messageCreate',async m=>{
  if(!m.guild||m.author.bot)return;
+ if(!await licenseGate.enabled(m.guild.id))return;
  try{
   if(await handleServerLock(m,db))return;
   if(await handlePrefix(m))return;
@@ -580,9 +585,9 @@ bot.on('messageCreate',async m=>{
  }catch(e){console.error('IA/mensagem:',e.message);}
 });
 // Canal do ticket apagado à mão: encerra o registro e remove o canal de voz associado.
-const handleTicketRemoval=async ch=>{cancelPendingAi(ch.id);recentQuestions.delete(ch.id);try{if(!ch.guild||![ChannelType.GuildText,ChannelType.PrivateThread].includes(ch.type))return;const t=await query('tickets',q=>q.select('id,voice_channel_id').eq('channel_id',ch.id).eq('status','open').maybeSingle());if(!t)return;await query('tickets',q=>q.update({status:'closed',closed_at:stamp(),close_reason:'Canal excluído manualmente'}).eq('id',t.id));if(t.voice_channel_id)await ch.guild.channels.delete(t.voice_channel_id,'Ticket removido').catch(()=>{});}catch(e){console.error('ticket removal:',e.message);}};
+const handleTicketRemoval=async ch=>{if(!ch.guild||!await licenseGate.enabled(ch.guild.id))return;cancelPendingAi(ch.id);recentQuestions.delete(ch.id);try{if(!ch.guild||![ChannelType.GuildText,ChannelType.PrivateThread].includes(ch.type))return;const t=await query('tickets',q=>q.select('id,voice_channel_id').eq('channel_id',ch.id).eq('status','open').maybeSingle());if(!t)return;await query('tickets',q=>q.update({status:'closed',closed_at:stamp(),close_reason:'Canal excluído manualmente'}).eq('id',t.id));if(t.voice_channel_id)await ch.guild.channels.delete(t.voice_channel_id,'Ticket removido').catch(()=>{});}catch(e){console.error('ticket removal:',e.message);}};
 bot.on('channelDelete',handleTicketRemoval);
 bot.on('threadDelete',handleTicketRemoval);
 // Verificação leve de inatividade, sem varreduras pesadas ou deleções automáticas.
-setInterval(async()=>{try{for(const g of bot.guilds.cache.values()){const s=await settings(g.id);if(!s.inactivity_hours)continue;const limit=new Date(Date.now()-s.inactivity_hours*3600000).toISOString();const old=await query('tickets',q=>q.select('id,channel_id').eq('guild_id',g.id).eq('status','open').lt('last_activity_at',limit).limit(10));for(const t of old){const key=`reminder:${t.id}`;if(Date.now()-(aiCooldown.get(key)||0)<3600000)continue;aiCooldown.set(key,Date.now());const ch=await g.channels.fetch(t.channel_id).catch(()=>null);if(ch?.isTextBased())await ch.send({content:'Este atendimento está inativo. Caso ainda precise de ajuda, envie uma mensagem para continuar.',allowedMentions:{parse:[]}}).catch(()=>{});}}}catch(e){console.error('Inatividade:',e.message);}},15*60*1000).unref();
+setInterval(async()=>{try{for(const g of bot.guilds.cache.values()){if(!await licenseGate.enabled(g.id))continue;const s=await settings(g.id);if(!s.inactivity_hours)continue;const limit=new Date(Date.now()-s.inactivity_hours*3600000).toISOString();const old=await query('tickets',q=>q.select('id,channel_id').eq('guild_id',g.id).eq('status','open').lt('last_activity_at',limit).limit(10));for(const t of old){const key=`reminder:${t.id}`;if(Date.now()-(aiCooldown.get(key)||0)<3600000)continue;aiCooldown.set(key,Date.now());const ch=await g.channels.fetch(t.channel_id).catch(()=>null);if(ch?.isTextBased())await ch.send({content:'Este atendimento está inativo. Caso ainda precise de ajuda, envie uma mensagem para continuar.',allowedMentions:{parse:[]}}).catch(()=>{});}}}catch(e){console.error('Inatividade:',e.message);}},15*60*1000).unref();
 process.on('unhandledRejection',e=>console.error('Unhandled:',e));process.on('SIGTERM',()=>{for(const key of pendingAi.keys())cancelPendingAi(key);bot.destroy();});bot.login(process.env.DISCORD_TOKEN);
