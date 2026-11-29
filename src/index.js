@@ -18,9 +18,12 @@ import { imageAttachment } from './image-attachment.js';
 import { handleServerLock } from './lockall.js';
 import { publicApiAnswer, expirePublicApiCache } from './public-apis.js';
 
-const needed=['DISCORD_TOKEN','DISCORD_CLIENT_ID','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY'];
+// Compatibilidade com o nome de chave usado pelo Manager.
+const supabaseServiceKey=process.env.SUPABASE_SERVICE_ROLE_KEY||process.env.SUPABASE_KEY;
+const needed=['DISCORD_TOKEN','DISCORD_CLIENT_ID','SUPABASE_URL'];
+if(!supabaseServiceKey)throw new Error('Variável obrigatória ausente: SUPABASE_SERVICE_ROLE_KEY ou SUPABASE_KEY');
 for(const k of needed)if(!process.env[k])throw new Error(`Variável obrigatória ausente: ${k}`);
-const db=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false},realtime:{transport:WebSocket}});
+const db=createClient(process.env.SUPABASE_URL,supabaseServiceKey,{auth:{persistSession:false,autoRefreshToken:false},realtime:{transport:WebSocket}});
 const knowledge=createKnowledge(db);
 const bot=new Client({
  intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMessages,GatewayIntentBits.MessageContent,GatewayIntentBits.GuildVoiceStates],
