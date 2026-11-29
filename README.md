@@ -129,3 +129,7 @@ Execute `sql/016_vocabulario_expandido_chats.sql` após as migrações de IA. Co
 - Testes locais: `node --test tests/knowledge-context.test.js`.
 
 A análise continua sendo feita por regras e sem um modelo generativo. Para dúvidas ambíguas ou desconhecidas, o bot pede esclarecimento ou encaminha à equipe.
+
+
+## Integração Frio Manager (beta)
+Configure FRIO_SHARED_URL e FRIO_SHARED_SERVICE_KEY. Execute ecosystem.sql uma única vez no banco compartilhado, além das migrações originais deste produto no seu banco próprio. A licença ativa e não expirada é obrigatória para funcionalidades do servidor. A ativação verifica se o comprador é dono ou possui ManageGuild. O heartbeat informa disponibilidade ao Manager. A pausa é lógica e tem latência de cache de até 15s (ações em andamento podem terminar); não desliga a aplicação. Instalações anteriores devem ser migradas antes da implantação. Nenhum pagamento de teste libera Premium. Testes de integração ao vivo ainda são necessários.
